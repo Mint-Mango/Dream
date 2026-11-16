@@ -2,8 +2,8 @@ import streamlit as st
 import streamlit.components.v1 as components
 
 st.set_page_config(page_title="Backrooms Exploration", page_icon="🎮", layout="wide")
-st.title("BACKROOMS | Level 0 — v0.3.1")
-st.caption("v0.3.1 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 재시작 · 페이지 사이드바에서 이동 효과 조절")
+st.title("BACKROOMS | Level 0 — v0.3.3")
+st.caption("v0.3.3 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 재시작 · 페이지 사이드바에서 이동 효과 조절")
 
 HTML = r"""
 <!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -26,8 +26,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#211f19;fon
 </script>
 </head><body>
 <div id="game" tabindex="0"></div><div id="cross">+</div>
-<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.3.1</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 시작 지점으로 복귀</div>
-<div id="status">v0.3.1 | WALK | CAM OFF</div>
+<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.3.3</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 시작 지점으로 복귀</div>
+<div id="status">v0.3.3 | WALK | CAM OFF</div>
 
 <button id="audioStart" type="button">🔊 발소리 켜기 (클릭)</button>
 <div id="caught"><img src="__CAUGHT_IMAGE__" alt="아노코에게 잡힘"></div>
@@ -722,7 +722,13 @@ const postMat=new THREE.ShaderMaterial({
  uniforms:{
   tDiffuse:{value:renderTarget.texture},
   uTime:{value:0},
-  uResolution:{value:new THREE.Vector2(1,1)}
+  uResolution:{value:new THREE.Vector2(1,1)},
+  // v0.3.3: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
+  uNoise:{value:0.085},
+  uScan:{value:0.04},
+  uBlur:{value:1.0},
+  uVignette:{value:0.30},
+  uDesaturation:{value:0.12}
  },
  vertexShader:`varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position.xy,0.0,1.0);}`,
  fragmentShader:`
@@ -730,6 +736,11 @@ const postMat=new THREE.ShaderMaterial({
   uniform sampler2D tDiffuse;
   uniform float uTime;
   uniform vec2 uResolution;
+  uniform float uNoise;
+  uniform float uScan;
+  uniform float uBlur;
+  uniform float uVignette;
+  uniform float uDesaturation;
   varying vec2 vUv;
   float noise(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453123);}
   void main(){
@@ -738,25 +749,48 @@ const postMat=new THREE.ShaderMaterial({
    float jitter=(noise(vec2(line,floor(uTime*24.0)))-0.5)*0.0012;
    uv.x+=jitter;
    vec2 px=1.0/uResolution;
-   // 작은 가우시안 유사 블러
-   vec3 col=texture2D(tDiffuse,uv).rgb*0.42;
-   col+=texture2D(tDiffuse,uv+vec2(px.x*1.4,0.0)).rgb*0.145;
-   col+=texture2D(tDiffuse,uv-vec2(px.x*1.4,0.0)).rgb*0.145;
-   col+=texture2D(tDiffuse,uv+vec2(0.0,px.y*1.4)).rgb*0.145;
-   col+=texture2D(tDiffuse,uv-vec2(0.0,px.y*1.4)).rgb*0.145;
+   // 흐림 0%일 때는 원본, 100%일 때는 이전 버전과 동일
+   vec3 sharp=texture2D(tDiffuse,uv).rgb;
+   vec2 blurPx=px*(1.4*max(uBlur,0.0));
+   vec3 softened=sharp*0.42;
+   softened+=texture2D(tDiffuse,uv+vec2(blurPx.x,0.0)).rgb*0.145;
+   softened+=texture2D(tDiffuse,uv-vec2(blurPx.x,0.0)).rgb*0.145;
+   softened+=texture2D(tDiffuse,uv+vec2(0.0,blurPx.y)).rgb*0.145;
+   softened+=texture2D(tDiffuse,uv-vec2(0.0,blurPx.y)).rgb*0.145;
+   vec3 col=mix(sharp,softened,clamp(uBlur,0.0,1.0));
    float grain=noise(uv*uResolution+vec2(uTime*97.1,uTime*53.7))-0.5;
-   col+=grain*0.085;
-   float scan=0.96+0.04*sin(uv.y*uResolution.y*1.9);
+   col+=grain*uNoise;
+   float scan=1.0-uScan+uScan*sin(uv.y*uResolution.y*1.9);
    col*=scan;
    vec2 p=uv*2.0-1.0;
-   float vignette=1.0-0.3*pow(dot(p,p)*0.5,1.25);
+   float vignette=1.0-uVignette*pow(dot(p,p)*0.5,1.25);
    col*=vignette;
-   col=mix(col,vec3(dot(col,vec3(0.299,0.587,0.114))),0.12);
+   col=mix(col,vec3(dot(col,vec3(0.299,0.587,0.114))),clamp(uDesaturation,0.0,1.0));
    gl_FragColor=vec4(col,1.0);
   }
  `,
  depthTest:false,depthWrite:false
 });
+// v0.3.3: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
+window.addEventListener('message', event=>{
+ const d=event.data;
+ if(!d || d.type!=='BACKROOMS_V033_CAMERA_SETTINGS')return;
+ const valid=(value,lo,hi,fallback)=>{
+  const n=Number(value);
+  return Number.isFinite(n)?THREE.MathUtils.clamp(n,lo,hi):fallback;
+ };
+ postMat.uniforms.uNoise.value=valid(d.noise,0,0.50,0.085);
+ postMat.uniforms.uScan.value=valid(d.scan,0,0.30,0.04);
+ postMat.uniforms.uBlur.value=valid(d.blur,0,3,1.0);
+ postMat.uniforms.uVignette.value=valid(d.vignette,0,1,0.30);
+ postMat.uniforms.uDesaturation.value=valid(d.desaturation,0,1,0.12);
+});
+try{
+ for(let i=0;i<window.parent.frames.length;i++){
+  const frame=window.parent.frames[i];
+  if(frame!==window)frame.postMessage({type:'BACKROOMS_V033_REQUEST_CAMERA_SETTINGS'},'*');
+ }
+}catch(e){console.warn('캠코더 설정 초기화 요청 실패:',e);}
 const postQuad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),postMat);
 postScene.add(postQuad);
 const clock=new THREE.Clock();
@@ -844,9 +878,70 @@ window.addEventListener('message',e=>{if(e.data?.type==='BACKROOMS_V031_REQUEST_
 broadcast();
 </script></body></html>
 """
+# 캠코더 설정은 별도 iframe으로 관리해 Streamlit 재실행 없이 실시간 적용
+CAMERA_SETTINGS_HTML = r"""
+<!doctype html><html lang="ko"><head><meta charset="utf-8">
+<style>
+body{font:14px Arial,sans-serif;margin:0;padding:4px 6px;color:#ded9c6;background:#22211e}
+label{display:flex;justify-content:space-between;margin-top:12px;gap:7px}
+output{font-weight:bold;color:#fff5be;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:#ceb980;cursor:pointer;margin-top:7px}
+small{display:block;line-height:1.55;color:#aaa38f;margin-top:9px}
+button{background:#454034;color:#fff5be;border:1px solid #827759;border-radius:5px;cursor:pointer;padding:7px 10px;margin-top:11px}
+</style></head><body>
+<b>🎥 캠코더 셰이더 설정 (Q키 ON일 때 적용)</b>
+<label for="noise">노이즈 강도 <output id="noiseOut"></output></label>
+<input id="noise" type="range" min="0" max="50" step="0.5" value="8.5">
+<label for="scan">주사선 강도 <output id="scanOut"></output></label>
+<input id="scan" type="range" min="0" max="30" step="0.5" value="4">
+<label for="blur">흐림 강도 <output id="blurOut"></output></label>
+<input id="blur" type="range" min="0" max="300" step="5" value="100">
+<label for="vignette">비네트 강도 <output id="vignetteOut"></output></label>
+<input id="vignette" type="range" min="0" max="100" step="1" value="30">
+<label for="desaturation">색상 탈채도 <output id="desaturationOut"></output></label>
+<input id="desaturation" type="range" min="0" max="100" step="1" value="12">
+<button id="reset" type="button">기본값 복원</button>
+<small>수치를 변경하면 게임을 초기화하지 않고 즉시 적용돼. Q키로 효과를 켠 뒤 비교해 봐.</small>
+<script>
+const spec=[
+ {id:'noise',defaultValue:8.5,scale:100},
+ {id:'scan',defaultValue:4,scale:100},
+ {id:'blur',defaultValue:100,scale:100},
+ {id:'vignette',defaultValue:30,scale:100},
+ {id:'desaturation',defaultValue:12,scale:100}
+];
+function broadcast(){
+ const d={type:'BACKROOMS_V033_CAMERA_SETTINGS'};
+ for(const item of spec){
+  const el=document.getElementById(item.id);
+  const value=Number(el.value);
+  document.getElementById(item.id+'Out').textContent=value.toFixed(item.id==='noise'||item.id==='scan'?1:0)+'%';
+  d[item.id]=value/item.scale;
+ }
+ try{
+  for(let i=0;i<window.parent.frames.length;i++){
+   window.parent.frames[i].postMessage(d,'*');
+  }
+ }catch(e){console.warn('캠코더 설정 전달 실패',e);}
+}
+spec.forEach(item=>document.getElementById(item.id).addEventListener('input',broadcast));
+document.getElementById('reset').addEventListener('click',()=>{
+ spec.forEach(item=>{document.getElementById(item.id).value=item.defaultValue;});
+ broadcast();
+});
+window.addEventListener('message',e=>{
+ if(e.data?.type==='BACKROOMS_V033_REQUEST_CAMERA_SETTINGS')broadcast();
+});
+broadcast();
+</script></body></html>
+"""
+
 with st.sidebar:
     st.subheader("🎛️ 이동 효과 설정")
     st.caption("설정은 게임 바깥에 표시되며 변경 시 게임이 초기화되지 않습니다.")
     components.html(SETTINGS_HTML, height=300, scrolling=False)
+    st.subheader("🎥 캠코더 화면 효과 설정")
+    st.caption("Q키가 켜져 있을 때 적용 · 변경 시 게임 재시작 없음")
+    components.html(CAMERA_SETTINGS_HTML, height=465, scrolling=False)
 
 components.html(HTML, height=740, scrolling=False)
