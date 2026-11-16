@@ -540,9 +540,9 @@ window.addEventListener('message',event=>{
  const data=event.data;
  if(!data || data.type!=='BACKROOMS_V031_SETTINGS')return;
  const clamp=(v,lo,hi,fallback)=>Number.isFinite(Number(v))?Math.min(hi,Math.max(lo,Number(v))):fallback;
- bobAmountCm=clamp(data.amount,0,4,bobAmountCm);
- bobRateHz=clamp(data.rate,0.5,3,bobRateHz);
- footstepVolume=clamp(data.volume,0,100,footstepVolume*100)/100;
+ bobAmountCm=clamp(data.amount,0,10,bobAmountCm);
+ bobRateHz=clamp(data.rate,0,10,bobRateHz);
+ footstepVolume=clamp(data.volume,0,300,footstepVolume*100)/100;
 });
 // 패널의 초기값을 게임에 전달하도록 요청한다.
 try{
@@ -823,11 +823,11 @@ small{display:block;line-height:1.5;color:#aaa38f;margin-top:10px}
 </style></head><body>
 <b>BACKROOMS v0.3.1 · 움직임 설정</b>
 <label for="amount">화면 흔들림 <output id="amountOut">3.0 cm</output></label>
-<input id="amount" type="range" min="0" max="4" step="0.1" value="3.0">
+<input id="amount" type="range" min="0" max="10" step="0.1" value="3.0">
 <label for="rate">흔들림 속도 <output id="rateOut">1.6 회/초</output></label>
-<input id="rate" type="range" min="0.5" max="3" step="0.1" value="1.6">
+<input id="rate" type="range" min="0" max="10" step="0.1" value="1.6">
 <label for="volume">발소리 음량 <output id="volumeOut">45%</output></label>
-<input id="volume" type="range" min="0" max="100" step="1" value="45">
+<input id="volume" type="range" min="0" max="300" step="1" value="45">
 <small>게임 화면 밖의 설정이야. 슬라이더를 변경하면 게임 재시작 없이 즉시 적용돼. 발소리가 들리지 않으면 게임 화면 안의 '발소리 켜기'를 눌러줘.</small>
 <script>
 const a=document.getElementById('amount'),r=document.getElementById('rate'),v=document.getElementById('volume');
