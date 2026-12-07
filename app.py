@@ -1,4 +1,4 @@
-# BACKROOMS v0.4.5 — 캐릭터 크기, 점프 높이 및 모션 속도 설정
+# BACKROOMS v0.4.6 — 점프 1.5m, 첫걸음 제거, 3인칭 휠 줌
 # GitHub에는 이 app.py 전체 파일을 올려야 합니다. 일부 코드만 붙여넣지 마세요.
 from pathlib import Path
 import base64
@@ -13,7 +13,7 @@ except OSError:
     WOODMAN_FBX_BASE64 = ""
 
 # Motion FBX assets are embedded in the game iframe, as with the original model.
-MOTION_FILES = {"START": "Start Walking.fbx", "WALK": "Walking.fbx", "RUN": "Running.fbx"}
+MOTION_FILES = {"WALK": "Walking.fbx", "RUN": "Running.fbx"}
 MOTION_DATA = {}
 for key, filename in MOTION_FILES.items():
     try:
@@ -22,8 +22,8 @@ for key, filename in MOTION_FILES.items():
         MOTION_DATA[key] = ""
 
 st.set_page_config(page_title="Backrooms Exploration", page_icon="🎮", layout="wide")
-st.title("BACKROOMS | Level 0 — v0.4.5")
-st.caption("v0.4.5 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 재시작 · V 1인칭/3인칭 · 페이지 사이드바에서 이동 효과 조절")
+st.title("BACKROOMS | Level 0 — v0.4.6")
+st.caption("v0.4.6 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 재시작 · V 1인칭/3인칭 · 3인칭 마우스 휠 거리 조절 · 페이지 사이드바에서 이동 효과 조절")
 
 HTML = r"""
 <!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -47,8 +47,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#211f19;fon
 </script>
 </head><body>
 <div id="game" tabindex="0"></div><div id="cross">+</div>
-<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.4.5</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 시작 지점으로 복귀 · V: 1/3인칭</div>
-<div id="status">v0.4.5 | WALK | CAM OFF</div>
+<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.4.6</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 시작 지점으로 복귀 · V: 1/3인칭<br>마우스 휠: 3인칭 거리 조절</div>
+<div id="status">v0.4.6 | WALK | CAM OFF</div>
 <div id="avatarNote">목제 마네킹 모델 불러오는 중…</div>
 
 <button id="audioStart" type="button">🔊 발소리 켜기 (클릭)</button>
@@ -59,7 +59,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { FBXLoader } from 'three/addons/loaders/FBXLoader.js';
 
 const N=49, CELL=8, WORLD=N*CELL, HALF=WORLD/2, CEILING=3.45;
-const EYE=1.55, RADIUS=0.24, WALK=4.25, RUN=8.6, JUMP=6.4, GRAVITY=17;
+const EYE=1.55, RADIUS=0.24, WALK=4.25, RUN=8.6, GRAVITY=17, JUMP_HEIGHT=1.5, JUMP=Math.sqrt(2*GRAVITY*JUMP_HEIGHT);
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x99916d);
 scene.fog=new THREE.Fog(0x99916d,24,100);
@@ -67,13 +67,15 @@ const camera=new THREE.PerspectiveCamera(76,1,0.05,125);
 camera.position.set(0,EYE,0); camera.rotation.order='YXZ';
 const thirdCamera=new THREE.PerspectiveCamera(76,1,0.05,125);
 let thirdPerson=false;
+const THIRD_CAMERA_MIN=1.2, THIRD_CAMERA_MAX=7.0;
+let thirdCameraDistance=3.6;
 const renderer=new THREE.WebGLRenderer({antialias:true});
 renderer.setPixelRatio(Math.min(devicePixelRatio,2));
 renderer.outputColorSpace=THREE.SRGBColorSpace;
 const host=document.getElementById('game');host.appendChild(renderer.domElement);
 const status=document.getElementById('status');
 scene.add(new THREE.AmbientLight(0xffe7a3,0.95));
-// v0.4.5: 업로드된 woodman4.fbx를 브라우저에서 직접 파싱.
+// v0.4.6: 업로드된 woodman4.fbx를 브라우저에서 직접 파싱.
 // FBX는 app.py와 같은 디렉토리에서 Python이 읽어 넣으므로 별도 URL 서버가 필요 없다.
 const avatarRoot=new THREE.Group();
 scene.add(avatarRoot);
@@ -84,7 +86,7 @@ let motionPlayer=null;
 let avatarAnimator=null;
 let avatarCycle=0;
 const AVATAR_HEIGHT=1.58;
-const motionRates={start:1.6,walk:1.15,run:1.15,idle:1};
+const motionRates={walk:1.15,run:1.15,idle:1};
 const AVATAR_HEADING_OFFSET=0; // 모델 방향이 반대로 보일 경우 Math.PI로 변경
 
 // World-aligned pivots keep animation axes independent of FBX import transforms.
@@ -136,7 +138,7 @@ function buildJointAnimation(model){
  swing.feet=[get("foot.L"),get("foot.R")].filter(Boolean);
  return swing;
 }
-// v0.4.5: distance-driven gait, staged jump and landing, independent camera.
+// v0.4.6: distance-driven gait, staged jump and landing, independent camera.
 let avatarRunBlend=0,avatarMoveBlend=0,avatarAirBlend=0;
 let avatarHeading=0, avatarGroundOffset=0;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -213,10 +215,10 @@ function updateAvatar(dt,movement){
  updateImportedMotion(dt,movement);
 }
 function updateThirdCamera(){
- // Fixed orbit radius. No wall/ceiling collision adjustment, auto zoom or lerp.
+ // User-controlled orbit radius. No wall/ceiling collision adjustment, auto zoom or lerp.
  // The mouse alone controls yaw and elevation; player translation is followed exactly.
  const target=new THREE.Vector3(camera.position.x,camera.position.y-0.45,camera.position.z);
- const distance=3.6;
+ const distance=thirdCameraDistance;
  const elevation=THREE.MathUtils.clamp(0.27-pitch,-1.15,1.15);
  const horizontal=distance*Math.cos(elevation);
  thirdCamera.position.set(target.x+Math.sin(yaw)*horizontal,target.y+distance*Math.sin(elevation),target.z+Math.cos(yaw)*horizontal);
@@ -259,7 +261,7 @@ async function loadWoodenAvatar(){
 loadWoodenAvatar();
 
 // Authored FBX locomotion: retain bone-parented meshes, never reparent them.
-const MOTION_DATA={start:'__MOTION_START__',walk:'__MOTION_WALK__',run:'__MOTION_RUN__'};
+const MOTION_DATA={walk:'__MOTION_WALK__',run:'__MOTION_RUN__'};
 function parseMotionFBX(data){
  if(!data)throw new Error('모션 FBX 파일 누락');
  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
@@ -269,7 +271,7 @@ function loadImportedMotion(){
  let holder=null;
  try{
   const source={};
-  for(const name of ['walk','start','run'])source[name]=parseMotionFBX(MOTION_DATA[name]);
+  for(const name of ['walk','run'])source[name]=parseMotionFBX(MOTION_DATA[name]);
   const model=source.walk;
   const cameras=[];model.traverse(o=>{if(o.isCamera||o.isLight)cameras.push(o);});
   cameras.forEach(o=>o.parent?.remove(o));
@@ -277,7 +279,7 @@ function loadImportedMotion(){
   if(!armature)throw new Error('Armature 골격을 찾을 수 없음');
   const boneMap=new Map();armature.traverse(o=>{if(o===armature||o.isBone)boneMap.set(o.name,o);});
   const clips={};
-  for(const name of ['start','walk','run']){
+  for(const name of ['walk','run']){
    const raw=source[name].animations[0];
    if(!raw||raw.duration<=0)throw new Error(name+' 애니메이션 없음');
    const tracks=[];let rotations=0,rootPosition=false;
@@ -300,8 +302,8 @@ function loadImportedMotion(){
    if(rotations<12||!rootPosition)throw new Error(name+' 관절 트랙 불일치: '+rotations);
    clips[name]=new THREE.AnimationClip(name,raw.duration,tracks);
   }
-  // First frame of start motion is used as idle until a dedicated Idle FBX is supplied.
-  const idleTracks=clips.start.tracks.map(t=>{
+  // Static idle placeholder until a dedicated Idle FBX is supplied.
+  const idleTracks=clips.walk.tracks.map(t=>{
    const out=Array.from(t.createInterpolant().evaluate(0));
    return new t.constructor(t.name,[0,1],out.concat(out));
   });
@@ -317,19 +319,18 @@ function loadImportedMotion(){
   if(!Number.isFinite(height)||height<1e-5)throw new Error('모션 모델 크기 오류');
   holder.scale.setScalar(AVATAR_HEIGHT/height);
   const mixer=new THREE.AnimationMixer(model),actions={};
-  for(const name of ['idle','start','walk','run']){
+  for(const name of ['idle','walk','run']){
    const action=mixer.clipAction(clips[name]);
-   action.setLoop(name==='start'?THREE.LoopOnce:THREE.LoopRepeat,name==='start'?1:Infinity);
-   action.clampWhenFinished=name==='start';actions[name]=action;
+   action.setLoop(THREE.LoopRepeat,Infinity);
+   actions[name]=action;
   }
   actions.idle.play();mixer.update(0);
   holder.updateWorldMatrix(true,true);
   const idleBounds=new THREE.Box3().setFromObject(model);
   // Loading occurs before game movement, so the avatar root is at the world origin.
   holder.position.y-=idleBounds.min.y-avatarRoot.position.y;
-  motionPlayer={holder,model,mixer,actions,state:'idle',startFinished:false};
-  mixer.addEventListener('finished',event=>{if(event.action===actions.start)motionPlayer.startFinished=true;});
-  avatarNote.textContent='모션 FBX 3개 로드 완료 · V: 3인칭 · START/WALK/RUN';
+  motionPlayer={holder,model,mixer,actions,state:'idle'};
+  avatarNote.textContent='모션 FBX 2개 로드 완료 · V: 3인칭 · WALK/RUN';
   console.info('Imported FBX clips',Object.fromEntries(Object.entries(clips).map(([n,c])=>[n,{duration:c.duration,tracks:c.tracks.length}])));
  }catch(e){
   if(holder)holder.removeFromParent();
@@ -346,7 +347,6 @@ function changeImportedMotion(next){
  action.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();
  if((next==='walk'||next==='run')&&(p.state==='walk'||p.state==='run'))action.time=phase*action.getClip().duration;
  previous.crossFadeTo(action,0.18,false);
- if(next==='start')p.startFinished=false;
  p.state=next;
 }
 function updateImportedMotion(dt,movement){
@@ -360,28 +360,26 @@ function updateImportedMotion(dt,movement){
  let next=p.state;
  if(!moving)next='idle';
  else if(movement.running)next='run';
- else if(p.state==='idle')next='start';
- else if(p.state==='start'&&!p.startFinished)next='start';
  else next='walk';
  changeImportedMotion(next);
  const action=p.actions[p.state];
- // Use authored clip timing; start clip accelerated so controls remain responsive.
+ // Use authored clip timing, with user-controlled playback rates.
  action.setEffectiveTimeScale(motionRates[p.state]??1);
  p.mixer.update(dt);
- if(thirdPerson)avatarNote.textContent=jumping?'JUMP · 기존 점프 모션':({idle:'IDLE',start:'START WALKING',walk:'WALKING',run:'RUNNING'}[p.state])+' · FBX 모션 · V: 시점 전환';
+ if(thirdPerson)avatarNote.textContent=jumping?'JUMP · 기존 점프 모션':({idle:'IDLE',walk:'WALKING',run:'RUNNING'}[p.state])+' · FBX 모션 · V: 시점 전환';
 }
 loadImportedMotion();
 window.addEventListener('message',event=>{
  const d=event.data;
- if(!d||d.type!=='BACKROOMS_V045_MOTION_SETTINGS')return;
- for(const name of ['start','walk','run']){
+ if(!d||d.type!=='BACKROOMS_V046_MOTION_SETTINGS')return;
+ for(const name of ['walk','run']){
   if(typeof d[name]==='number'&&Number.isFinite(d[name]))motionRates[name]=THREE.MathUtils.clamp(d[name],0.25,2.5);
  }
 });
 try{
  for(let i=0;i<window.parent.frames.length;i++){
   const frame=window.parent.frames[i];
-  if(frame!==window)frame.postMessage({type:'BACKROOMS_V045_REQUEST_MOTION_SETTINGS'},'*');
+  if(frame!==window)frame.postMessage({type:'BACKROOMS_V046_REQUEST_MOTION_SETTINGS'},'*');
  }
 }catch(e){console.warn('모션 설정 초기화 요청 실패',e);}
 
@@ -987,6 +985,12 @@ window.addEventListener('keydown',e=>{
  if(e.code==='KeyV'&&!e.repeat){thirdPerson=!thirdPerson;avatarHeading=yaw+AVATAR_HEADING_OFFSET;avatarRoot.visible=thirdPerson;}
  if(e.code==='KeyT'&&!e.repeat){timePaused=!timePaused;status.textContent=timePaused?'TIME STOPPED | T: RESUME':'TIME RESUMED';}
 });
+renderer.domElement.addEventListener('wheel',e=>{
+ if(!thirdPerson)return;
+ e.preventDefault();
+ const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?renderer.domElement.clientHeight:1);
+ thirdCameraDistance=THREE.MathUtils.clamp(thirdCameraDistance*Math.exp(THREE.MathUtils.clamp(pixels,-240,240)*0.0018),THIRD_CAMERA_MIN,THIRD_CAMERA_MAX);
+},{passive:false});
 window.addEventListener('keyup',e=>keys[e.code]=false);
 window.addEventListener('blur',()=>{Object.keys(keys).forEach(k=>keys[k]=false);dragging=false;jumpRequested=false;});
 renderer.domElement.addEventListener('mousedown',e=>{dragging=true;oldX=e.clientX;oldY=e.clientY;host.focus();});
@@ -1037,7 +1041,7 @@ function step(dt){
   jumpPrep=Math.max(0,jumpPrep-dt);
   if(jumpPrep===0&&grounded&&!hole){vy=JUMP;grounded=false;launched=true;}
  }
- vy-=GRAVITY*dt;camera.position.y+=vy*dt;
+ camera.position.y+=vy*dt-0.5*GRAVITY*dt*dt;vy-=GRAVITY*dt;
  if(!hole&&camera.position.y<=EYE){
   if(!wasGrounded&&!launched)landingTime=LAND_DURATION;
   camera.position.y=EYE;vy=0;grounded=true;
@@ -1079,7 +1083,7 @@ const postMat=new THREE.ShaderMaterial({
   tDiffuse:{value:renderTarget.texture},
   uTime:{value:0},
   uResolution:{value:new THREE.Vector2(1,1)},
-  // v0.4.5: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
+  // v0.4.6: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
   uNoise:{value:0.085},
   uScan:{value:0.04},
   uBlur:{value:1.0},
@@ -1127,7 +1131,7 @@ const postMat=new THREE.ShaderMaterial({
  `,
  depthTest:false,depthWrite:false
 });
-// v0.4.5: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
+// v0.4.6: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
 window.addEventListener('message', event=>{
  const d=event.data;
  if(!d || d.type!=='BACKROOMS_V033_CAMERA_SETTINGS')return;
@@ -1308,8 +1312,6 @@ button{background:#454034;color:#fff5be;border:1px solid #827759;border-radius:5
 small{display:block;line-height:1.5;color:#aaa38f;margin-top:8px}
 </style></head><body>
 <b>FBX 애니메이션 재생 속도</b>
-<label for="start">첫걸음 <output id="startOut">1.60×</output></label>
-<input id="start" type="range" min="0.25" max="2.50" step="0.05" value="1.60">
 <label for="walk">걷기 <output id="walkOut">1.15×</output></label>
 <input id="walk" type="range" min="0.25" max="2.50" step="0.05" value="1.15">
 <label for="run">달리기 <output id="runOut">1.15×</output></label>
@@ -1317,10 +1319,10 @@ small{display:block;line-height:1.5;color:#aaa38f;margin-top:8px}
 <button id="reset" type="button">기본값 복원</button>
 <small>1.00×는 원본 FBX 속도. 실제 이동 속도와 점프 물리는 바뀌지 않습니다.</small>
 <script>
-const defaults={start:1.6,walk:1.15,run:1.15};
+const defaults={walk:1.15,run:1.15};
 const names=Object.keys(defaults);
 function broadcast(){
- const d={type:'BACKROOMS_V045_MOTION_SETTINGS'};
+ const d={type:'BACKROOMS_V046_MOTION_SETTINGS'};
  for(const name of names){
   d[name]=Number(document.getElementById(name).value);
   document.getElementById(name+'Out').textContent=d[name].toFixed(2)+'×';
@@ -1333,7 +1335,7 @@ document.getElementById('reset').addEventListener('click',()=>{
  for(const name of names)document.getElementById(name).value=defaults[name];
  broadcast();
 });
-window.addEventListener('message',e=>{if(e.data?.type==='BACKROOMS_V045_REQUEST_MOTION_SETTINGS')broadcast();});
+window.addEventListener('message',e=>{if(e.data?.type==='BACKROOMS_V046_REQUEST_MOTION_SETTINGS')broadcast();});
 broadcast();
 </script></body></html>
 """
@@ -1350,7 +1352,7 @@ with st.sidebar:
     st.caption("설정은 게임 바깥에 표시되며 변경 시 게임이 초기화되지 않습니다.")
     components.html(SETTINGS_HTML, height=300, scrolling=False)
     st.subheader("🦴 애니메이션 속도 설정")
-    components.html(MOTION_SETTINGS_HTML, height=330, scrolling=False)
+    components.html(MOTION_SETTINGS_HTML, height=260, scrolling=False)
     st.subheader("🎥 캠코더 화면 효과 설정")
     st.caption("Q키가 켜져 있을 때 적용 · 변경 시 게임 재시작 없음")
     components.html(CAMERA_SETTINGS_HTML, height=465, scrolling=False)
