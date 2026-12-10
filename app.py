@@ -1,4 +1,4 @@
-# BACKROOMS v0.4.6 — 점프 1.5m, 첫걸음 제거, 3인칭 휠 줌
+# BACKROOMS v0.4.7 — 정지 자세 복원 및 R키 분리 물리 효과
 # GitHub에는 이 app.py 전체 파일을 올려야 합니다. 일부 코드만 붙여넣지 마세요.
 from pathlib import Path
 import base64
@@ -13,7 +13,7 @@ except OSError:
     WOODMAN_FBX_BASE64 = ""
 
 # Motion FBX assets are embedded in the game iframe, as with the original model.
-MOTION_FILES = {"WALK": "Walking.fbx", "RUN": "Running.fbx"}
+MOTION_FILES = {"WALK": "Walking.fbx", "RUN": "Running.fbx", "IDLE": "Start Walking.fbx"}
 MOTION_DATA = {}
 for key, filename in MOTION_FILES.items():
     try:
@@ -22,8 +22,8 @@ for key, filename in MOTION_FILES.items():
         MOTION_DATA[key] = ""
 
 st.set_page_config(page_title="Backrooms Exploration", page_icon="🎮", layout="wide")
-st.title("BACKROOMS | Level 0 — v0.4.6")
-st.caption("v0.4.6 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 재시작 · V 1인칭/3인칭 · 3인칭 마우스 휠 거리 조절 · 페이지 사이드바에서 이동 효과 조절")
+st.title("BACKROOMS | Level 0 — v0.4.7")
+st.caption("v0.4.7 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 분리 효과 후 재시작 · V 1인칭/3인칭 · 3인칭 마우스 휠 거리 조절 · 페이지 사이드바에서 이동 효과 조절")
 
 HTML = r"""
 <!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -47,8 +47,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#211f19;fon
 </script>
 </head><body>
 <div id="game" tabindex="0"></div><div id="cross">+</div>
-<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.4.6</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 시작 지점으로 복귀 · V: 1/3인칭<br>마우스 휠: 3인칭 거리 조절</div>
-<div id="status">v0.4.6 | WALK | CAM OFF</div>
+<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.4.7</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 분리 효과 후 복귀 · V: 1/3인칭<br>마우스 휠: 3인칭 거리 조절</div>
+<div id="status">v0.4.7 | WALK | CAM OFF</div>
 <div id="avatarNote">목제 마네킹 모델 불러오는 중…</div>
 
 <button id="audioStart" type="button">🔊 발소리 켜기 (클릭)</button>
@@ -75,7 +75,7 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;
 const host=document.getElementById('game');host.appendChild(renderer.domElement);
 const status=document.getElementById('status');
 scene.add(new THREE.AmbientLight(0xffe7a3,0.95));
-// v0.4.6: 업로드된 woodman4.fbx를 브라우저에서 직접 파싱.
+// v0.4.7: 업로드된 woodman4.fbx를 브라우저에서 직접 파싱.
 // FBX는 app.py와 같은 디렉토리에서 Python이 읽어 넣으므로 별도 URL 서버가 필요 없다.
 const avatarRoot=new THREE.Group();
 scene.add(avatarRoot);
@@ -138,7 +138,7 @@ function buildJointAnimation(model){
  swing.feet=[get("foot.L"),get("foot.R")].filter(Boolean);
  return swing;
 }
-// v0.4.6: distance-driven gait, staged jump and landing, independent camera.
+// v0.4.7: distance-driven gait, staged jump and landing, independent camera.
 let avatarRunBlend=0,avatarMoveBlend=0,avatarAirBlend=0;
 let avatarHeading=0, avatarGroundOffset=0;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -174,11 +174,11 @@ function updateAvatar(dt,movement){
   pose(g.pelvis,-0.04*r-0.08*crouch,0.10*sway,0.035*Math.cos(phase)*gait);
   pose(g.spine,-0.04*gait-0.16*r*(1-a)-0.20*crouch-0.10*a,-0.19*sway,-0.025*Math.cos(phase)*gait);
   pose(g.neck,0.04*gait+0.09*r+0.12*crouch,0.05*sway,0);
-  pose(g.head,THREE.MathUtils.clamp(pitch,-0.45,0.45)*0.35,0,0);
+  pose(g.head,THREE.MathUtils.clamp(pitch,-0.45,0.45)*0.35*Math.max(m,a,crouch),0,0);
   for(const j of g.arms){
    const sign=j.side==='L'?1:-1;
    const wave=sign*Math.sin(phase);
-   pose(j.shoulder,-wave*(0.30+0.42*r)*gait+a*(0.45+0.32*rise-0.18*fall)-0.42*prep+0.33*land,0.045*wave*gait,sign*(0.04+0.10*a));
+   pose(j.shoulder,-wave*(0.30+0.42*r)*gait+a*(0.45+0.32*rise-0.18*fall)-0.42*prep+0.33*land,0.045*wave*gait,sign*(0.04*gait+0.10*a));
    pose(j.elbow,(0.12+0.90*r+0.22*Math.max(0,-wave))*gait+0.65*a+0.45*crouch);
    pose(j.wrist,-0.09*wave*gait-0.10*a,0.035*wave*gait,0);
   }
@@ -261,7 +261,7 @@ async function loadWoodenAvatar(){
 loadWoodenAvatar();
 
 // Authored FBX locomotion: retain bone-parented meshes, never reparent them.
-const MOTION_DATA={walk:'__MOTION_WALK__',run:'__MOTION_RUN__'};
+const MOTION_DATA={walk:'__MOTION_WALK__',run:'__MOTION_RUN__',idle:'__MOTION_IDLE__'};
 function parseMotionFBX(data){
  if(!data)throw new Error('모션 FBX 파일 누락');
  const bytes=Uint8Array.from(atob(data),c=>c.charCodeAt(0));
@@ -302,11 +302,33 @@ function loadImportedMotion(){
    if(rotations<12||!rootPosition)throw new Error(name+' 관절 트랙 불일치: '+rotations);
    clips[name]=new THREE.AnimationClip(name,raw.duration,tracks);
   }
-  // Static idle placeholder until a dedicated Idle FBX is supplied.
-  const idleTracks=clips.walk.tracks.map(t=>{
-   const out=Array.from(t.createInterpolant().evaluate(0));
-   return new t.constructor(t.name,[0,1],out.concat(out));
-  });
+  // Only the initial standing pose is sampled. No start-walking action is created.
+  let hasStandingPose=false;
+  const idleTracks=[];
+  try{
+   const standing=parseMotionFBX(MOTION_DATA.idle).animations[0];
+   if(!standing)throw new Error('standing clip missing');
+   const byName=new Map(standing.tracks.map(t=>[t.name,t]));
+   const byUUID=new Map([...boneMap.values()].map(n=>[n.uuid,n]));
+   for(const t of clips.walk.tracks){
+    const dot=t.name.lastIndexOf('.'),prop=t.name.slice(dot+1);
+    const node=byUUID.get(t.name.slice(0,dot));
+    const original=byName.get(node.name+'.'+prop);
+    if(!original)throw new Error('standing track missing: '+node.name);
+    const v=Array.from(original.createInterpolant().evaluate(0));
+    if(prop==='position'){v[0]=0;v[2]=0;}
+    idleTracks.push(new t.constructor(t.name,[0,1],v.concat(v)));
+   }
+   hasStandingPose=true;
+  }catch(e){
+   idleTracks.length=0;
+   // If the optional pose file is absent, show the original static mannequin rig at rest.
+   for(const t of clips.walk.tracks){
+    const v=Array.from(t.createInterpolant().evaluate(0));
+    idleTracks.push(new t.constructor(t.name,[0,1],v.concat(v)));
+   }
+   console.warn('Standing pose fallback',e);
+  }
   clips.idle=new THREE.AnimationClip('idle',1,idleTracks);
   holder=new THREE.Group();holder.name='authored_motion_avatar';holder.rotation.y=Math.PI;
   holder.add(model);avatarRoot.add(holder);holder.visible=false;
@@ -329,7 +351,7 @@ function loadImportedMotion(){
   const idleBounds=new THREE.Box3().setFromObject(model);
   // Loading occurs before game movement, so the avatar root is at the world origin.
   holder.position.y-=idleBounds.min.y-avatarRoot.position.y;
-  motionPlayer={holder,model,mixer,actions,state:'idle'};
+  motionPlayer={holder,model,mixer,actions,state:'idle',hasStandingPose};
   avatarNote.textContent='모션 FBX 2개 로드 완료 · V: 3인칭 · WALK/RUN';
   console.info('Imported FBX clips',Object.fromEntries(Object.entries(clips).map(([n,c])=>[n,{duration:c.duration,tracks:c.tracks.length}])));
  }catch(e){
@@ -352,11 +374,11 @@ function changeImportedMotion(next){
 function updateImportedMotion(dt,movement){
  const p=motionPlayer;if(!p)return;
  const jumping=!movement.grounded||Number(movement.prep||0)>0.001||Number(movement.land||0)>0.001;
- const moving=movement.distance>0.001&&caughtUntil<=0&&!jumping;
- // No dedicated jump FBX yet: keep existing v0.4.3 jump rig for that motion only.
- p.holder.visible=!jumping||!avatarModel;
- if(avatarAnimator)avatarAnimator.rig.visible=jumping;
- if(avatarModel)avatarModel.visible=jumping;
+ const moving=movement.moving&&movement.distance>0.001&&caughtUntil<=0&&!jumping;
+ const useOriginal=!!avatarModel&&(jumping||(!moving&&!p.hasStandingPose));
+ p.holder.visible=!useOriginal;
+ if(avatarAnimator)avatarAnimator.rig.visible=useOriginal;
+ if(avatarModel)avatarModel.visible=useOriginal;
  let next=p.state;
  if(!moving)next='idle';
  else if(movement.running)next='run';
@@ -371,7 +393,7 @@ function updateImportedMotion(dt,movement){
 loadImportedMotion();
 window.addEventListener('message',event=>{
  const d=event.data;
- if(!d||d.type!=='BACKROOMS_V046_MOTION_SETTINGS')return;
+ if(!d||d.type!=='BACKROOMS_V047_MOTION_SETTINGS')return;
  for(const name of ['walk','run']){
   if(typeof d[name]==='number'&&Number.isFinite(d[name]))motionRates[name]=THREE.MathUtils.clamp(d[name],0.25,2.5);
  }
@@ -379,7 +401,7 @@ window.addEventListener('message',event=>{
 try{
  for(let i=0;i<window.parent.frames.length;i++){
   const frame=window.parent.frames[i];
-  if(frame!==window)frame.postMessage({type:'BACKROOMS_V046_REQUEST_MOTION_SETTINGS'},'*');
+  if(frame!==window)frame.postMessage({type:'BACKROOMS_V047_REQUEST_MOTION_SETTINGS'},'*');
  }
 }catch(e){console.warn('모션 설정 초기화 요청 실패',e);}
 
@@ -977,12 +999,12 @@ let vy=0,grounded=true,camcorder=false;
 let jumpRequested=false,jumpPrep=0,landingTime=0;
 const JUMP_PREP_DURATION=0.10, LAND_DURATION=0.20;
 window.addEventListener('keydown',e=>{
- if(e.code==='Space'&&!e.repeat&&!keys.Space&&caughtUntil<=0)jumpRequested=true;
+ if(e.code==='Space'&&!e.repeat&&!keys.Space&&caughtUntil<=0&&!breakReset)jumpRequested=true;
  keys[e.code]=true;
  if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();
- if(e.code==='KeyR'&&!e.repeat){reset();spawnAnoko();caughtUntil=0;caughtPanel.classList.remove('active');}
+ if(e.code==='KeyR'&&!e.repeat){beginBreakReset();return;}
  if(e.code==='KeyQ'&&!e.repeat)camcorder=!camcorder;
- if(e.code==='KeyV'&&!e.repeat){thirdPerson=!thirdPerson;avatarHeading=yaw+AVATAR_HEADING_OFFSET;avatarRoot.visible=thirdPerson;}
+ if(e.code==='KeyV'&&!e.repeat&&!breakReset){thirdPerson=!thirdPerson;avatarHeading=yaw+AVATAR_HEADING_OFFSET;avatarRoot.visible=thirdPerson;}
  if(e.code==='KeyT'&&!e.repeat){timePaused=!timePaused;status.textContent=timePaused?'TIME STOPPED | T: RESUME':'TIME RESUMED';}
 });
 renderer.domElement.addEventListener('wheel',e=>{
@@ -1001,6 +1023,109 @@ window.addEventListener('mousemove',e=>{
  pitch=THREE.MathUtils.clamp(pitch-(e.clientY-oldY)*0.003,-1.48,1.48);
  oldX=e.clientX;oldY=e.clientY;
 });
+
+// R-key reset: detach visual rigid meshes in their current animated world pose.
+// Lightweight debris simulation, deliberately independent from player collision and mixer.
+let breakReset=null;
+const BREAK_DURATION=2.5;
+function visibleMesh(o,root){
+ if(!o.isMesh||!o.geometry)return false;
+ for(let n=o;n&&n!==root;n=n.parent)if(!n.visible)return false;
+ return true;
+}
+function beginBreakReset(){
+ if(breakReset)return;
+ thirdPerson=true;
+ // Reveal the existing pose, even if R was pressed in first person.
+ avatarRoot.visible=true;
+ avatarRoot.updateWorldMatrix(true,true);
+ const meshes=[];
+ avatarRoot.traverse(o=>{if(visibleMesh(o,avatarRoot))meshes.push(o);});
+ const pieces=[];
+ for(const mesh of meshes){
+  // Original wooden mannequin is made from rigid, bone-parented meshes.
+  // Bake a skinned mesh if encountered; shared rigid geometry is never disposed.
+  let geometry=mesh.geometry,owned=false;
+  if(mesh.isSkinnedMesh){
+   geometry=mesh.geometry.clone();owned=true;
+   const pos=geometry.attributes.position,v=new THREE.Vector3();
+   for(let i=0;i<pos.count;i++){mesh.getVertexPosition(i,v);pos.setXYZ(i,v.x,v.y,v.z);}
+   pos.needsUpdate=true;geometry.computeVertexNormals();geometry.computeBoundingBox();
+  }
+  if(!geometry.boundingBox)geometry.computeBoundingBox();
+  if(!geometry.boundingBox||geometry.boundingBox.isEmpty()){if(owned)geometry.dispose();continue;}
+  const bounds=geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
+  const center=bounds.getCenter(new THREE.Vector3());
+  const size=bounds.getSize(new THREE.Vector3());
+  if(!Number.isFinite(center.lengthSq())||size.lengthSq()<1e-10){if(owned)geometry.dispose();continue;}
+  const body=new THREE.Group();body.position.copy(center);scene.add(body);
+  const part=new THREE.Mesh(geometry,mesh.material);
+  const local=new THREE.Matrix4().makeTranslation(-center.x,-center.y,-center.z).multiply(mesh.matrixWorld);
+  local.decompose(part.position,part.quaternion,part.scale);body.add(part);
+  const radial=center.clone().sub(new THREE.Vector3(camera.position.x,camera.position.y-EYE+0.8,camera.position.z));radial.y=0;
+  if(radial.lengthSq()<0.00001)radial.set(Math.random()-.5,0,Math.random()-.5);
+  radial.normalize().multiplyScalar(0.45+Math.random()*0.7);
+  const velocity=new THREE.Vector3(radial.x,0.45+Math.random()*0.8,radial.z);
+  const spin=new THREE.Vector3((Math.random()-.5)*7,(Math.random()-.5)*7,(Math.random()-.5)*7);
+  pieces.push({body,part,geometry,owned,velocity,spin,box:new THREE.Box3()});
+ }
+ breakReset={elapsed:0,pieces};
+ avatarRoot.visible=false;
+ caughtUntil=0;caughtPanel.classList.remove('active');
+ Object.keys(keys).forEach(k=>keys[k]=false);jumpRequested=false;
+ pitch=0; // Make the breakup visible at the old position. Zoom is not changed.
+ avatarNote.textContent='R · 마네킹 분리 효과';
+}
+function debrisWall(x,z,rx,rz){
+ for(let i=Math.floor((x-rx)/CELL);i<=Math.floor((x+rx)/CELL);i++){
+  for(let j=Math.floor((z-rz)/CELL);j<=Math.floor((z+rz)/CELL);j++){
+   const list=buckets.get(key(i,j))||[];
+   if(list.some(b=>x+rx>b.minX&&x-rx<b.maxX&&z+rz>b.minZ&&z-rz<b.maxZ))return true;
+  }
+ }
+ return false;
+}
+function updateBreakReset(dt){
+ const r=breakReset;if(!r)return;
+ r.elapsed+=dt;
+ for(const p of r.pieces){
+  const b=p.body,v=p.velocity,w=p.spin;
+  v.y-=GRAVITY*dt;
+  b.rotation.x+=w.x*dt;b.rotation.y+=w.y*dt;b.rotation.z+=w.z*dt;
+  b.updateWorldMatrix(true,true);
+  p.box.copy(p.geometry.boundingBox).applyMatrix4(p.part.matrixWorld);
+  const c=p.box.getCenter(new THREE.Vector3()),size=p.box.getSize(new THREE.Vector3());
+  const rx=Math.max(0.015,size.x/2),rz=Math.max(0.015,size.z/2);
+  if(p.box.max.y>0&&p.box.min.y<CEILING){
+   if(!debrisWall(c.x+v.x*dt,c.z,rx,rz))b.position.x+=v.x*dt;else v.x*=-0.25;
+   if(!debrisWall(c.x,c.z+v.z*dt,rx,rz))b.position.z+=v.z*dt;else v.z*=-0.25;
+  }else{b.position.x+=v.x*dt;b.position.z+=v.z*dt;}
+  b.position.y+=v.y*dt;
+  b.updateWorldMatrix(true,true);
+  p.box.copy(p.geometry.boundingBox).applyMatrix4(p.part.matrixWorld);
+  const floor=!overHole(b.position.x,b.position.z);
+  if(floor&&p.box.min.y<0&&v.y<=0&&p.box.max.y>-0.4){
+   b.position.y-=p.box.min.y;v.y=Math.abs(v.y)>0.7?-v.y*0.22:0;
+   const damping=Math.exp(-dt*9);v.x*=damping;v.z*=damping;w.multiplyScalar(damping);
+  }
+  if(p.box.max.y>CEILING&&v.y>0){b.position.y-=p.box.max.y-CEILING;v.y*=-0.2;}
+  if(b.position.y<-12)b.visible=false;
+ }
+ status.textContent='RESET · '+Math.max(0,BREAK_DURATION-r.elapsed).toFixed(1)+'s';
+ if(r.elapsed>=BREAK_DURATION){
+  for(const p of r.pieces){p.body.removeFromParent();if(p.owned)p.geometry.dispose();}
+  breakReset=null;
+  Object.keys(keys).forEach(k=>keys[k]=false);
+  reset();spawnAnoko();
+  avatarMoveBlend=0;avatarRunBlend=0;avatarAirBlend=0;
+  if(motionPlayer){motionPlayer.mixer.stopAllAction();motionPlayer.state='idle';motionPlayer.actions.idle.reset().setEffectiveWeight(1).setEffectiveTimeScale(1).play();motionPlayer.mixer.update(0);}
+  if(avatarAnimator){avatarAnimator.rig.traverse(o=>{if(o.isGroup&&o.name.startsWith('motion_'))o.rotation.set(0,0,0);});}
+  thirdPerson=true;avatarRoot.visible=true;
+  updateAvatar(dt,{moving:false,running:false,grounded:true,distance:0,dx:0,dz:0,prep:0,land:0,verticalSpeed:0});
+  status.textContent='RESPAWN · 3인칭';
+ }
+}
+
 function reset(){camera.position.set(0,EYE,0);yaw=0;pitch=0;vy=0;grounded=true;jumpRequested=false;jumpPrep=0;landingTime=0;avatarHeading=0;avatarCycle=0;avatarGroundOffset=0;}
 function collision(x,z){
  const list=buckets.get(key(Math.floor(x/CELL),Math.floor(z/CELL)))||[];
@@ -1083,7 +1208,7 @@ const postMat=new THREE.ShaderMaterial({
   tDiffuse:{value:renderTarget.texture},
   uTime:{value:0},
   uResolution:{value:new THREE.Vector2(1,1)},
-  // v0.4.6: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
+  // v0.4.7: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
   uNoise:{value:0.085},
   uScan:{value:0.04},
   uBlur:{value:1.0},
@@ -1131,7 +1256,7 @@ const postMat=new THREE.ShaderMaterial({
  `,
  depthTest:false,depthWrite:false
 });
-// v0.4.6: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
+// v0.4.7: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
 window.addEventListener('message', event=>{
  const d=event.data;
  if(!d || d.type!=='BACKROOMS_V033_CAMERA_SETTINGS')return;
@@ -1159,11 +1284,11 @@ function animate(){
  requestAnimationFrame(animate);
  const dt=Math.min(clock.getDelta(),0.05);
  // T: 플레이어는 계속 움직이고, 아노코/깜빡임/게임 타이머만 멈춤.
- const movement=(caughtUntil<=0)?step(dt):{moving:false,running:false,grounded:true,distance:0};
+ const movement=(!breakReset&&caughtUntil<=0)?step(dt):{moving:false,running:false,grounded:true,distance:0};
  updateMovementEffects(dt,movement);
- updateAvatar(dt,movement);
+ if(breakReset)updateBreakReset(dt);else updateAvatar(dt,movement);
  if(thirdPerson)updateThirdCamera();
- if(!timePaused){
+ if(!timePaused&&!breakReset){
   gameTime+=dt;
   updateAnoko(dt,gameTime);
   updateLights(gameTime);
@@ -1171,7 +1296,7 @@ function animate(){
  // 플레이어 이동 후 주변 조명 위치는 시간 정지 중에도 다시 계산.
  lightTimer+=dt;
  if(lightTimer>0.18){updateNearbyLighting();lightTimer=0;}
- if(timePaused){
+ if(timePaused&&!breakReset){
   status.textContent='TIME STOPPED | MOVE ENABLED | T: RESUME';
  }
  // bob applies only for rendered view, not to persistent player physics state
@@ -1322,7 +1447,7 @@ small{display:block;line-height:1.5;color:#aaa38f;margin-top:8px}
 const defaults={walk:1.15,run:1.15};
 const names=Object.keys(defaults);
 function broadcast(){
- const d={type:'BACKROOMS_V046_MOTION_SETTINGS'};
+ const d={type:'BACKROOMS_V047_MOTION_SETTINGS'};
  for(const name of names){
   d[name]=Number(document.getElementById(name).value);
   document.getElementById(name+'Out').textContent=d[name].toFixed(2)+'×';
@@ -1335,7 +1460,7 @@ document.getElementById('reset').addEventListener('click',()=>{
  for(const name of names)document.getElementById(name).value=defaults[name];
  broadcast();
 });
-window.addEventListener('message',e=>{if(e.data?.type==='BACKROOMS_V046_REQUEST_MOTION_SETTINGS')broadcast();});
+window.addEventListener('message',e=>{if(e.data?.type==='BACKROOMS_V047_REQUEST_MOTION_SETTINGS')broadcast();});
 broadcast();
 </script></body></html>
 """
@@ -1343,7 +1468,7 @@ broadcast();
 if not FBX_PATH.is_file():
     st.warning("woodman4.fbx 파일을 app.py와 같은 디렉토리에 업로드해야 3D 마네킹이 표시됩니다.")
 
-missing_motion = [MOTION_FILES[key] for key, value in MOTION_DATA.items() if not value]
+missing_motion = [MOTION_FILES[key] for key, value in MOTION_DATA.items() if not value and key != "IDLE"]
 if missing_motion:
     st.warning("모션 파일 누락 (기존 애니메이션으로 실행): " + ", ".join(missing_motion))
 
