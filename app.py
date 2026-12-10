@@ -1,4 +1,4 @@
-# BACKROOMS v0.4.7 — 정지 자세 복원 및 R키 분리 물리 효과
+# BACKROOMS v0.4.8 — 정지 자세 복원 및 R키 분리 물리 효과
 # GitHub에는 이 app.py 전체 파일을 올려야 합니다. 일부 코드만 붙여넣지 마세요.
 from pathlib import Path
 import base64
@@ -22,8 +22,8 @@ for key, filename in MOTION_FILES.items():
         MOTION_DATA[key] = ""
 
 st.set_page_config(page_title="Backrooms Exploration", page_icon="🎮", layout="wide")
-st.title("BACKROOMS | Level 0 — v0.4.7")
-st.caption("v0.4.7 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 분리 효과 후 재시작 · V 1인칭/3인칭 · 3인칭 마우스 휠 거리 조절 · 페이지 사이드바에서 이동 효과 조절")
+st.title("BACKROOMS | Level 0 — v0.4.8")
+st.caption("v0.4.8 · WASD 이동 · Shift 달리기 · Space 점프 · Q 캠코더 · T 시간정지 · 마우스 드래그 시점 회전 · R 분리 효과 후 재시작 · V 1인칭/3인칭 · 3인칭 마우스 휠 거리 조절 · 페이지 사이드바에서 이동 효과 조절")
 
 HTML = r"""
 <!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -47,8 +47,8 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#211f19;fon
 </script>
 </head><body>
 <div id="game" tabindex="0"></div><div id="cross">+</div>
-<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.4.7</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 분리 효과 후 복귀 · V: 1/3인칭<br>마우스 휠: 3인칭 거리 조절</div>
-<div id="status">v0.4.7 | WALK | CAM OFF</div>
+<div id="hud"><b>BACKROOMS / LEVEL 0 — v0.4.8</b><br>WASD: 이동 · SHIFT: 달리기<br>SPACE: 점프 · 마우스 드래그: 시점<br>Q: 캠코더 ON/OFF · T: 시간 정지<br>R: 분리 효과 후 복귀 · V: 1/3인칭<br>마우스 휠: 3인칭 거리 조절</div>
+<div id="status">v0.4.8 | WALK | CAM OFF</div>
 <div id="avatarNote">목제 마네킹 모델 불러오는 중…</div>
 
 <button id="audioStart" type="button">🔊 발소리 켜기 (클릭)</button>
@@ -75,7 +75,7 @@ renderer.outputColorSpace=THREE.SRGBColorSpace;
 const host=document.getElementById('game');host.appendChild(renderer.domElement);
 const status=document.getElementById('status');
 scene.add(new THREE.AmbientLight(0xffe7a3,0.95));
-// v0.4.7: 업로드된 woodman4.fbx를 브라우저에서 직접 파싱.
+// v0.4.8: 업로드된 woodman4.fbx를 브라우저에서 직접 파싱.
 // FBX는 app.py와 같은 디렉토리에서 Python이 읽어 넣으므로 별도 URL 서버가 필요 없다.
 const avatarRoot=new THREE.Group();
 scene.add(avatarRoot);
@@ -138,7 +138,7 @@ function buildJointAnimation(model){
  swing.feet=[get("foot.L"),get("foot.R")].filter(Boolean);
  return swing;
 }
-// v0.4.7: distance-driven gait, staged jump and landing, independent camera.
+// v0.4.8: distance-driven gait, staged jump and landing, independent camera.
 let avatarRunBlend=0,avatarMoveBlend=0,avatarAirBlend=0;
 let avatarHeading=0, avatarGroundOffset=0;
 const mix=(a,b,t)=>a+(b-a)*t;
@@ -1028,6 +1028,14 @@ window.addEventListener('mousemove',e=>{
 // Lightweight debris simulation, deliberately independent from player collision and mixer.
 let breakReset=null;
 const BREAK_DURATION=2.5;
+const DEBRIS_LIMIT=50, DEBRIS_ACTIVE=8, DEBRIS_RENDER=50;
+const debrisHistory=[];
+const debrisStatus=document.createElement('div');
+debrisStatus.style.cssText='position:absolute;right:15px;bottom:16px;color:#eee;background:#171610cc;padding:6px 10px;border-radius:6px;font-size:12px;pointer-events:none;z-index:9';
+renderer.domElement.parentElement.appendChild(debrisStatus);
+function disposeDebris(p){p.body.removeFromParent();if(p.owned)p.geometry.dispose();}
+function debrisBounds(p){p.body.updateWorldMatrix(true,true);p.box.copy(p.geometry.boundingBox).applyMatrix4(p.part.matrixWorld);}
+
 function visibleMesh(o,root){
  if(!o.isMesh||!o.geometry)return false;
  for(let n=o;n&&n!==root;n=n.parent)if(!n.visible)return false;
@@ -1067,7 +1075,7 @@ function beginBreakReset(){
   radial.normalize().multiplyScalar(0.45+Math.random()*0.7);
   const velocity=new THREE.Vector3(radial.x,0.45+Math.random()*0.8,radial.z);
   const spin=new THREE.Vector3((Math.random()-.5)*7,(Math.random()-.5)*7,(Math.random()-.5)*7);
-  pieces.push({body,part,geometry,owned,velocity,spin,box:new THREE.Box3()});
+  pieces.push({body,part,geometry,owned,velocity,spin,box:new THREE.Box3(),sleep:false,quiet:0});
  }
  breakReset={elapsed:0,pieces};
  avatarRoot.visible=false;
@@ -1085,10 +1093,7 @@ function debrisWall(x,z,rx,rz){
  }
  return false;
 }
-function updateBreakReset(dt){
- const r=breakReset;if(!r)return;
- r.elapsed+=dt;
- for(const p of r.pieces){
+function simulateDebris(p,dt){
   const b=p.body,v=p.velocity,w=p.spin;
   v.y-=GRAVITY*dt;
   b.rotation.x+=w.x*dt;b.rotation.y+=w.y*dt;b.rotation.z+=w.z*dt;
@@ -1109,11 +1114,55 @@ function updateBreakReset(dt){
    const damping=Math.exp(-dt*9);v.x*=damping;v.z*=damping;w.multiplyScalar(damping);
   }
   if(p.box.max.y>CEILING&&v.y>0){b.position.y-=p.box.max.y-CEILING;v.y*=-0.2;}
-  if(b.position.y<-12)b.visible=false;
+  debrisBounds(p);
+  if(b.position.y<-12){p.dead=true;b.visible=false;return;}
+  const resting=floor&&Math.abs(p.box.min.y)<0.025&&v.lengthSq()<0.025&&w.lengthSq()<0.04;
+  p.quiet=resting?p.quiet+dt:0;
+  if(p.quiet>0.35){p.sleep=true;v.set(0,0,0);w.set(0,0,0);}
+}
+function updateStoredDebris(dt,movement){
+ const pos=camera.position, foot=pos.y-EYE;
+ const dx=movement.dx||0,dz=movement.dz||0, travel=Math.hypot(dx,dz);
+ let total=0,active=0;
+ for(const group of debrisHistory){
+  for(let i=group.length-1;i>=0;i--){
+   const p=group[i],b=p.body;
+   if(p.dead){disposeDebris(p);group.splice(i,1);continue;}
+   total++;
+   const d2=(b.position.x-pos.x)**2+(b.position.z-pos.z)**2;
+   b.visible=d2<DEBRIS_RENDER**2;
+   if(d2>DEBRIS_ACTIVE**2)continue;
+   // Swept horizontal player segment, with vertical overlap against cached bounds.
+   if(!breakReset&&travel>0.0001&&p.box.max.y>foot+0.015&&p.box.min.y<foot+AVATAR_HEIGHT){
+    const x0=pos.x-dx,z0=pos.z-dz;
+    const cx=(p.box.min.x+p.box.max.x)*0.5,cz=(p.box.min.z+p.box.max.z)*0.5;
+    const t=THREE.MathUtils.clamp(((cx-x0)*dx+(cz-z0)*dz)/(travel*travel),0,1);
+    const px=x0+t*dx,pz=z0+t*dz;
+    const ex=px-THREE.MathUtils.clamp(px,p.box.min.x,p.box.max.x),ez=pz-THREE.MathUtils.clamp(pz,p.box.min.z,p.box.max.z);
+    if(ex*ex+ez*ez<RADIUS*RADIUS){
+     const nx=dx/travel,nz=dz/travel;
+     const impulse=Math.min(4.0,travel/Math.max(dt,0.001)*0.55);
+     const forward=p.velocity.x*nx+p.velocity.z*nz;
+     if(forward<impulse){p.velocity.x+=nx*(impulse-forward);p.velocity.z+=nz*(impulse-forward);p.velocity.y=Math.max(p.velocity.y,0.20);p.spin.x+=nz*0.8;p.spin.z-=nx*0.8;}
+     p.sleep=false;p.quiet=0;
+    }
+   }
+   if(!p.sleep){active++;simulateDebris(p,dt);}
+  }
  }
+ for(let i=debrisHistory.length-1;i>=0;i--)if(!debrisHistory[i].length)debrisHistory.splice(i,1);
+ debrisStatus.textContent=`잔해 ${total}개 · 물리 ${active}개 · 보존 ${debrisHistory.length}/${DEBRIS_LIMIT}`;
+}
+function updateBreakReset(dt){
+ const r=breakReset;if(!r)return;
+ r.elapsed+=dt;
+ for(const p of r.pieces)if(!p.dead&&!p.sleep)simulateDebris(p,dt);
  status.textContent='RESET · '+Math.max(0,BREAK_DURATION-r.elapsed).toFixed(1)+'s';
  if(r.elapsed>=BREAK_DURATION){
-  for(const p of r.pieces){p.body.removeFromParent();if(p.owned)p.geometry.dispose();}
+  const keep=[];
+  for(const p of r.pieces){if(p.dead)disposeDebris(p);else{debrisBounds(p);keep.push(p);}}
+  if(keep.length)debrisHistory.push(keep);
+  while(debrisHistory.length>DEBRIS_LIMIT)for(const p of debrisHistory.shift())disposeDebris(p);
   breakReset=null;
   Object.keys(keys).forEach(k=>keys[k]=false);
   reset();spawnAnoko();
@@ -1208,7 +1257,7 @@ const postMat=new THREE.ShaderMaterial({
   tDiffuse:{value:renderTarget.texture},
   uTime:{value:0},
   uResolution:{value:new THREE.Vector2(1,1)},
-  // v0.4.7: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
+  // v0.4.8: Streamlit 사이드바에서 실시간 조절하는 캠코더 설정
   uNoise:{value:0.085},
   uScan:{value:0.04},
   uBlur:{value:1.0},
@@ -1256,7 +1305,7 @@ const postMat=new THREE.ShaderMaterial({
  `,
  depthTest:false,depthWrite:false
 });
-// v0.4.7: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
+// v0.4.8: 이동 설정과 분리한 캠코더 설정 프레임에서 수신
 window.addEventListener('message', event=>{
  const d=event.data;
  if(!d || d.type!=='BACKROOMS_V033_CAMERA_SETTINGS')return;
@@ -1287,6 +1336,7 @@ function animate(){
  const movement=(!breakReset&&caughtUntil<=0)?step(dt):{moving:false,running:false,grounded:true,distance:0};
  updateMovementEffects(dt,movement);
  if(breakReset)updateBreakReset(dt);else updateAvatar(dt,movement);
+ updateStoredDebris(dt,movement);
  if(thirdPerson)updateThirdCamera();
  if(!timePaused&&!breakReset){
   gameTime+=dt;
